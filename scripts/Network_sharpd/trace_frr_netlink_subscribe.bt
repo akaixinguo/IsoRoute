@@ -1,0 +1,33 @@
+#!/usr/bin/env bpftrace
+
+BEGIN { printf("Tracing FRR netlink socket/bind/membership (syscall tracepoints; no copyin)\n"); }
+
+tracepoint:syscalls:sys_enter_socket
+/args->family == 16 && (comm=="zebra" || comm=="bgpd" || comm=="ospfd" || comm=="staticd" || comm=="sharpd")/
+{
+  printf("\n[SOCKET] comm=%s pid=%d tid=%d proto=%d\n", comm, pid, tid, args->protocol);
+  print(ustack(8));
+}
+
+tracepoint:syscalls:sys_enter_bind
+/(comm=="zebra" || comm=="bgpd" || comm=="ospfd" || comm=="staticd" || comm=="sharpd")/
+{
+  $nl = (struct sockaddr_nl *)args->umyaddr;
+  if (args->addrlen >= 12 && $nl->nl_family == 16) {
+    printf("\n[BIND] comm=%s pid=%d tid=%d fd=%d nl_pid=%u nl_groups=0x%08x\n",
+           comm, pid, tid, args->fd, $nl->nl_pid, $nl->nl_groups);
+    print(ustack(8));
+  }
+}
+
+tracepoint:syscalls:sys_enter_setsockopt
+/(comm=="zebra" || comm=="bgpd" || comm=="ospfd" || comm=="staticd" || comm=="sharpd") && args->level == 270 && (args->optname == 1 || args->optname == 2)/
+{
+  $grp = -1;
+  if (args->optlen >= 4) { $grp = *(int32 *)args->optval; }
+  printf("\n[SETSOCKOPT] comm=%s pid=%d tid=%d fd=%d %s group=%d\n",
+         comm, pid, tid, args->fd,
+         args->optname == 1 ? "ADD_MEMBERSHIP" : "DROP_MEMBERSHIP",
+         $grp);
+  print(ustack(8));
+}

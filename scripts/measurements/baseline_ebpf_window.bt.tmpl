@@ -1,0 +1,55 @@
+BEGIN
+{
+  @first[0] = 0;
+  @last[0] = 0;
+  @seen[0] = 0;
+  printf("READY\n");
+}
+
+tracepoint:syscalls:sys_enter_bpf
+{
+  if (!({{TARGET_COND}})) { return; }
+  @inflight_cmd[tid] = args->cmd;
+}
+
+tracepoint:syscalls:sys_exit_bpf
+/@inflight_cmd[tid]/
+{
+  $cmd = @inflight_cmd[tid];
+  delete(@inflight_cmd[tid]);
+  if ((int64)args->ret < (int64)0) { return; }
+
+  if ($cmd != 2) { return; }
+
+  $ts = (uint64)nsecs;
+  @update_cnt = count();
+  @seen[0] = 1;
+  if (@first[0] == 0 || $ts < (uint64)@first[0]) { @first[0] = $ts; }
+  if ($ts > (uint64)@last[0]) { @last[0] = $ts; }
+}
+
+interval:s:1
+{
+  if (@seen[0] > 0) {
+    $window = (uint64)((uint64)@last[0] - (uint64)@first[0]) / (uint64)1000000;
+    $idle = (uint64)((uint64)nsecs - (uint64)@last[0]) / (uint64)1000000;
+    printf("window=%lldms idle=%lldms\n", $window, $idle);
+    if ($idle > {{IDLE_MS}}) { exit(); }
+  }
+}
+
+interval:s:{{MAX_SEC}}
+{
+  exit();
+}
+
+END
+{
+  $window = (uint64)((uint64)@last[0] - (uint64)@first[0]) / (uint64)1000000;
+  printf("FINAL window_ms=%lld\n", $window);
+  print(@update_cnt);
+  clear(@inflight_cmd);
+  clear(@first);
+  clear(@last);
+  clear(@seen);
+}

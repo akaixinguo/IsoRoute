@@ -1,0 +1,41 @@
+#!/usr/bin/env bpftrace
+
+kprobe:rtnl_lock
+{
+    @enter[tid] = nsecs;
+    @caller[tid] = kstack();
+}
+
+kretprobe:rtnl_lock
+/@enter[tid]/
+{
+    $wait = nsecs - @enter[tid];
+    @wait_ns[comm, @caller[tid]] = sum($wait);
+    @wait_cnt[comm, @caller[tid]] = count();
+    @wait_hist = hist($wait / 1000);
+    @hold_start[tid] = nsecs;
+}
+
+kprobe:rtnl_unlock
+/@hold_start[tid]/
+{
+    $hold = nsecs - @hold_start[tid];
+    @hold_ns[comm, @caller[tid]] = sum($hold);
+    @hold_cnt[comm, @caller[tid]] = count();
+    @hold_hist = hist($hold / 1000);
+
+    delete(@enter[tid]);
+    delete(@hold_start[tid]);
+    delete(@caller[tid]);
+}
+
+END
+{
+    print(@wait_ns);
+    print(@wait_cnt);
+    print(@hold_ns);
+    print(@hold_cnt);
+    print(@wait_hist);
+    print(@hold_hist);
+}
+

@@ -1,0 +1,48 @@
+frr version 9.1
+frr defaults traditional
+hostname test-frr-fpm
+!log file /var/log/frr/frr.log
+! experiment default: keep FRR stdout quiet
+no ipv6 forwarding
+zebra dplane limit 10000
+! FPM 配置 - 连接到宿主机
+
+service integrated-vtysh-config
+!
+ip router-id 10.1.1.1
+!
+interface lo
+ ip address 10.1.1.1/32
+ ip ospf area 0.0.0.0
+exit
+!
+interface vS1_x
+ ip ospf area 0.0.0.0
+ ip ospf network point-to-point
+ ip ospf prefix-suppression
+exit
+!
+interface vS2_x
+ ip ospf area 0.0.0.0
+ ip ospf network point-to-point
+ ip ospf prefix-suppression
+exit
+!
+interface vS3_x
+ ip ospf area 0.0.0.0
+ ip ospf network point-to-point
+ ip ospf prefix-suppression
+exit
+!
+interface vS4_x
+ ip ospf area 0.0.0.0
+ ip ospf network point-to-point
+ ip ospf prefix-suppression
+exit
+!
+router ospf
+  ospf router-id 10.1.1.1
+  timers throttle spf 200 400 10000
+  maximum-paths 1
+exit
+!

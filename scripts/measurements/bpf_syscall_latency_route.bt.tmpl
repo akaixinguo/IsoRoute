@@ -1,0 +1,92 @@
+BEGIN
+{
+  @first[0] = 0;
+  @last[0] = 0;
+  @ok[0] = 0;
+  @err[0] = 0;
+  printf("READY\n");
+}
+
+tracepoint:syscalls:sys_enter_bpf
+{
+  if (!({{TARGET_COND}})) { return; }
+  $cmd = (uint32)args->cmd;
+  if ($cmd != 2 && $cmd != 3) { return; }
+
+  @inflight_ts[tid] = (uint64)nsecs;
+  @inflight_cmd[tid] = $cmd;
+
+  $attr = (uint8 *)uptr(args->uattr);
+  @inflight_mapfd[tid] = *(uint32 *)$attr;
+  @inflight_keyptr[tid] = *(uint64 *)($attr + 8);
+}
+
+tracepoint:syscalls:sys_exit_bpf
+/@inflight_ts[tid]/
+{
+  $t0 = (uint64)@inflight_ts[tid];
+  $cmd = (uint32)@inflight_cmd[tid];
+  $mapfd = (uint32)@inflight_mapfd[tid];
+  $keyptr = (uint64)@inflight_keyptr[tid];
+  delete(@inflight_ts[tid]);
+  delete(@inflight_cmd[tid]);
+  delete(@inflight_mapfd[tid]);
+  delete(@inflight_keyptr[tid]);
+
+  $t1 = (uint64)nsecs;
+  $dur = (uint64)($t1 - $t0);
+
+  if (@first[0] == 0 || $t0 < (uint64)@first[0]) { @first[0] = $t0; }
+  if ($t1 > (uint64)@last[0]) { @last[0] = $t1; }
+
+  if ((int64)args->ret < (int64)0) {
+    @err[0] = @err[0] + 1;
+    @errno[$cmd, (uint64)-(int64)args->ret] = @errno[$cmd, (uint64)-(int64)args->ret] + 1;
+    return;
+  }
+  @ok[0] = @ok[0] + 1;
+
+  @lat_cmd_ns[$cmd] = hist($dur);
+  @lat_fd_ns[$mapfd] = hist($dur);
+
+  if ({{SLOW_NS}} > 0 && $dur >= (uint64){{SLOW_NS}}) {
+    $k0 = (uint64)0;
+    $k1 = (uint64)0;
+    if ($keyptr != 0) {
+      $k0 = *(uint64 *)uptr($keyptr);
+      $k1 = *(uint64 *)uptr($keyptr + 8);
+    }
+    printf("SLOW cmd=%d fd=%d dur_ns=%lld key0=0x%llx key1=0x%llx\n", $cmd, $mapfd, $dur, $k0, $k1);
+  }
+}
+
+interval:s:1
+{
+  if (@ok[0] + @err[0] > 0) {
+    $window = (uint64)((uint64)@last[0] - (uint64)@first[0]) / (uint64)1000000;
+    $idle = (uint64)((uint64)nsecs - (uint64)@last[0]) / (uint64)1000000;
+    printf("ops_ok=%lld ops_err=%lld window=%lldms idle=%lldms\n", @ok[0], @err[0], $window, $idle);
+    if ({{IDLE_MS}} > 0 && $idle > {{IDLE_MS}}) { exit(); }
+  }
+}
+
+interval:s:{{MAX_SEC}}
+{
+  exit();
+}
+
+END
+{
+  $window = (uint64)((uint64)@last[0] - (uint64)@first[0]) / (uint64)1000000;
+  printf("FINAL ops_ok=%lld ops_err=%lld window_ms=%lld\n", @ok[0], @err[0], $window);
+  print(@lat_cmd_ns);
+  print(@lat_fd_ns);
+  print(@errno);
+  clear(@lat_cmd_ns);
+  clear(@lat_fd_ns);
+  clear(@errno);
+  clear(@first);
+  clear(@last);
+  clear(@ok);
+  clear(@err);
+}

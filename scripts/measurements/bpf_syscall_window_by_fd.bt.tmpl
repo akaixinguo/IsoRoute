@@ -1,0 +1,80 @@
+BEGIN
+{
+  @first[0] = 0;
+  @last[0] = 0;
+  @by_cmd[2] = 0;
+  @by_cmd[3] = 0;
+  printf("READY\n");
+}
+
+tracepoint:syscalls:sys_enter_bpf
+{
+  if (!({{TARGET_COND}})) { return; }
+  $cmd = (int64)args->cmd;
+  if ($cmd != 2 && $cmd != 3) { return; }
+
+  @inflight_cmd[tid] = $cmd;
+  @inflight_ts[tid] = (uint64)nsecs;
+  $attr = (uint8 *)uptr(args->uattr);
+  @inflight_mapfd[tid] = *(uint32 *)$attr;
+}
+
+tracepoint:syscalls:sys_exit_bpf
+/@inflight_cmd[tid]/
+{
+  $cmd = @inflight_cmd[tid];
+  $ts = (uint64)nsecs;
+  $mapfd = @inflight_mapfd[tid];
+  $t0 = @inflight_ts[tid];
+  delete(@inflight_cmd[tid]);
+  delete(@inflight_mapfd[tid]);
+  delete(@inflight_ts[tid]);
+
+  if ((int64)args->ret < (int64)0) { return; }
+
+  @by_cmd[$cmd] = @by_cmd[$cmd] + 1;
+  @by_fd[$mapfd] = @by_fd[$mapfd] + 1;
+
+  if (@first[0] == 0 || $ts < (uint64)@first[0]) { @first[0] = $ts; }
+  if ($ts > (uint64)@last[0]) { @last[0] = $ts; }
+
+  $prev = @prev_ok[tid];
+  if ($prev > 0) {
+    @gap_ns = hist($ts - $prev);
+  }
+  @prev_ok[tid] = $ts;
+}
+
+interval:s:1
+{
+  $ops = (int64)@by_cmd[2] + (int64)@by_cmd[3];
+  if ($ops > 0) {
+    $window = (uint64)((uint64)@last[0] - (uint64)@first[0]) / (uint64)1000000;
+    $idle = (uint64)((uint64)nsecs - (uint64)@last[0]) / (uint64)1000000;
+    printf("ops=%lld window=%lldms idle=%lldms upd=%lld del=%lld\n", $ops, $window, $idle, (int64)@by_cmd[2], (int64)@by_cmd[3]);
+    if ($idle > {{IDLE_MS}}) { exit(); }
+  }
+}
+
+interval:s:{{MAX_SEC}}
+{
+  exit();
+}
+
+END
+{
+  $ops = (int64)@by_cmd[2] + (int64)@by_cmd[3];
+  $window = (uint64)((uint64)@last[0] - (uint64)@first[0]) / (uint64)1000000;
+  printf("FINAL ops=%lld window_ms=%lld upd=%lld del=%lld\n", $ops, $window, (int64)@by_cmd[2], (int64)@by_cmd[3]);
+  print(@by_fd);
+  print(@gap_ns);
+  clear(@inflight_cmd);
+  clear(@inflight_mapfd);
+  clear(@inflight_ts);
+  clear(@prev_ok);
+  clear(@by_cmd);
+  clear(@by_fd);
+  clear(@gap_ns);
+  clear(@first);
+  clear(@last);
+}

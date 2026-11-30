@@ -1,0 +1,26 @@
+#!/usr/bin/env bpftrace
+
+kprobe:inet_rtm_newroute
+{
+    @t1[tid] = nsecs;
+}
+
+kretprobe:inet_rtm_newroute
+/@t1[tid]/
+{
+    @inet_rtm_newroute_us = hist((nsecs - @t1[tid]) / 1000);
+    delete(@t1[tid]);
+}
+
+kprobe:fib_table_insert
+{
+    @t2[tid] = nsecs;
+}
+
+kretprobe:fib_table_insert
+/@t2[tid]/
+{
+    @fib_table_insert_us = hist((nsecs - @t2[tid]) / 1000);
+    delete(@t2[tid]);
+}
+

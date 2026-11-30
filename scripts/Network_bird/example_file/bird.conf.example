@@ -1,0 +1,32 @@
+log stderr all;
+router id 10.1.1.1;
+
+protocol device {
+  scan time 3600;
+}
+
+protocol direct {
+  ipv4;
+  interface "lo", "vS1_x", "vS2_x", "vS3_x", "vS4_x";
+}
+
+protocol kernel {
+  ipv4 {
+    import none;
+    export all;
+  };
+}
+
+protocol ospf v2 {
+  ipv4 {
+    import all;
+    export none;
+  };
+  area 0.0.0.0 {
+    interface "lo" { stub; };
+    interface "vS1_x" { type ptp; };
+    interface "vS2_x" { type ptp; };
+    interface "vS3_x" { type ptp; };
+    interface "vS4_x" { type ptp; };
+  };
+}

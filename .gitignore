@@ -1,0 +1,68 @@
+# Binaries and Templates
+bin/
+fpm-agent
+fpm-ebpf-agent
+/agent
+
+# Local performance artifacts
+perf_data/
+*.csv
+*.data
+*.data.old
+*.prof
+*.txt
+*.tar.gz
+*.raw
+*.hist
+*.pctl.csv
+resp_*.json
+tmp/
+# eBPF Object files and generated headers
+*.o
+bpf/*.o
+# vmlinux.h
+
+# Go dependencies
+vendor/
+
+# Operating System Files
+.DS_Store
+.thumbs.db
+
+# IDEs
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Test coverage files
+*.out
+*.test
+
+# Network Configurations (Dynamic or Environment specific)
+scripts/Network/config/
+scripts/Network_bird/config/
+scripts/Network_sharpd/config/
+constellation.conf
+veth_links.txt
+test
+test.log
+
+
+# .gitignore 推荐配置
+**/__pycache__/
+*.pyc
+scripts/Measure/out_runqlat/
+scripts/Measure/out_timerlat/
+
+# Generated per-topology network configs (FRR/veth), same pattern as
+# scripts/Network/config/ but under stale_window measurement scripts
+scripts/measurements/**/config/
+scripts/measurements/**/veth_links.txt
+
+# Debug session artifacts (TRAE-debugger skill output)
+.dbg/
+.live_logs/
+
+# Ad-hoc debug notes at repo root
+/debug-*.md
